@@ -38,6 +38,9 @@ jobs:
           set -e
           echo "verify rc=$rc (0=GREEN, 3=AMBER, 4=RED)"
           if [ "$rc" -eq 4 ]; then exit 4; fi
+      # ⚠ 保活生命线 (CHG-020 / SPEC §四): 每月向 machine-log 分支推签名 = 仓库活动 =
+      # 公开仓 scheduled workflow 的 60 天保活 (与 replay.yml 周推互为冗余)。
+      # 此步骤永不可删 —— 删它等于抽掉月度重算与周重放的 cron 生命线。
       - name: signature + machine-log 分支落簿 (含 RED 落簿)
         if: always()
         run: |

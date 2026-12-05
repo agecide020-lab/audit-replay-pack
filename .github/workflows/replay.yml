@@ -30,6 +30,9 @@ jobs:
         env:
           OMP_NUM_THREADS: '1'
           OPENBLAS_NUM_THREADS: '1'
+      # ⚠ 保活生命线 (CHG-020 / SPEC §四): GitHub 对公开仓 60 天无活动自动停用 scheduled
+      # workflow; 本步每周向 machine-log 分支推签名 = 仓库活动 = 周/月 cron 的保活。
+      # 此步骤永不可删/不可改为不推送 —— 删它 = 60 天后本 workflow 与 recompute 静默死。
       - name: cross-machine signature + machine-log 分支落簿 (含 RED 落簿)
         if: always()
         run: |
