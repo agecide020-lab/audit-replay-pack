@@ -22,6 +22,33 @@ jobs:
           gunzip -t data/GSE167308_rawcount.tsv.gz
       - name: install locked toolchain (toolchain.lock 全钉)
         run: pip install -q -r toolchain.lock
+      - name: "verify locked toolchain (装后核对 CHG-021 — 声明面=检查面)"
+        run: |
+          python3 - <<'PY'
+          import sys, importlib.metadata as im
+          want_py, lock = None, {}
+          for line in open("toolchain.lock", encoding="utf-8"):
+              line = line.strip()
+              if not line or line.startswith("#"):
+                  if line.lower().startswith("# python"): want_py = line.split("=", 1)[1]
+                  continue
+              if "==" in line:
+                  n, v = line.split("==", 1)
+                  lock[n.strip().lower().split("[")[0]] = v.strip()
+          bad = []
+          got_py = f"{sys.version_info[0]}.{sys.version_info[1]}"
+          if want_py is None:
+              bad.append("锁单缺 # python= 行 (钉面不完整)")
+          elif got_py not in want_py.replace(" ", "").split(","):
+              bad.append(f"python 漂移: 锁单要求 {want_py} 实得 {got_py}")
+          for n, v in lock.items():
+              try: g = im.version(n)
+              except Exception: bad.append(f"缺失 {n}=={v}"); continue
+              if g != v: bad.append(f"漂移 {n}=={v} 实得 {g}")
+          print(f"toolchain 装后核对: {len(lock)} 包钉 + python 钉, 漂移/缺失 {len(bad)}")
+          for b in bad: print("  " + b)
+          sys.exit(1 if bad else 0)
+          PY
       - name: full recompute (生产管线 scrub 版, QC→DEG)
         env:
           OMP_NUM_THREADS: '1'

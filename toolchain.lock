@@ -1,3 +1,4 @@
+# python=3.11
 anndata==0.12.19
 array-api-compat==1.16.0
 cloudpickle==3.1.3
