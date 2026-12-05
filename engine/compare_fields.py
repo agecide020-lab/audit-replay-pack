@@ -8,6 +8,9 @@
   tolerance  相对/绝对容差浮点比较: |a-b| <= max(abs, rel*max(|a|,|b|))
   ranked     排序表比较: top-k 重叠率 >= min_overlap (基因排序类)
   set        集合比较: 对称差 <= tol (通路集合类)
+  sha256     v2.4 (CHG-018b): spec 带 sha256 且 delivered 为字符串列表时,
+             对规范形 (换行连接 + 尾换行, 与钉作者一致) 验哈希 —— 字节级精确钉
+             (成员+序全保), 替代宽松 overlap; 形态不符则回落 type 语义
 
 返回语义: ok=True/False 为确定裁决; ok=None 为 AMBIGUOUS(形态不可比) —— 形态噪音
 不等于数值偏差, 分诊引擎把 ambiguous 当 AMB 而不是 deviate, 杜绝假红灯。
@@ -17,6 +20,7 @@
   自测:    python3 compare_fields.py --selftest
 """
 import ast
+import hashlib
 import json
 import sys
 
@@ -222,6 +226,19 @@ def compare_task(pin_fields, actual):
                               "expected": spec.get("value"), "actual": None,
                               "detail": "field absent in delivered actual"}
                 continue
+            # sha256 钉 (v2.4, CHG-018b): 字符串列表的字节级精确钉 (成员+序), 规范形 = 换行连接+尾换行
+            sha = spec.get("sha256")
+            if sha and isinstance(val, list) and all(isinstance(x, str) for x in val):
+                h = hashlib.sha256(("\n".join(val) + "\n").encode("utf-8")).hexdigest()
+                if h == sha:
+                    out[field] = {"ok": True, "type": "sha256",
+                                  "expected": sha[:16] + "…", "actual": h[:16] + "…",
+                                  "detail": f"sha 钉命中 ({len(val)} 项, 规范形 nl+lf)"}
+                else:
+                    out[field] = {"ok": False, "type": "sha256",
+                                  "expected": sha[:16] + "…", "actual": h[:16] + "…",
+                                  "detail": f"{field}: sha 钉失配 (成员或序被动过)"}
+                continue
             res = compare(spec.get("value"), val, spec)
             if res["ok"] is not True and res.get("detail"):
                 found_key = next(n for n in names if n in actual)
@@ -289,6 +306,14 @@ def _selftest():
     chk("compare_task one fail", r2["sumF"]["ok"] is False and r2["edges"]["ok"] is True)
     r3 = compare_task(pins, "字符串形态")
     chk("compare_task shape ambiguous", all(v["ok"] is None for v in r3.values()))
+    # sha256 钉 (v2.4, CHG-018b)
+    sha_ok = hashlib.sha256("a\nb\nc\n".encode()).hexdigest()
+    pin_sha = {"k": {"type": "set", "sha256": sha_ok}}
+    chk("sha 钉命中", compare_task(pin_sha, {"k": ["a", "b", "c"]})["k"]["ok"] is True)
+    chk("sha 钉序篡改→失配", compare_task(pin_sha, {"k": ["b", "a", "c"]})["k"]["ok"] is False)
+    chk("sha 钉成员篡改→失配", compare_task(pin_sha, {"k": ["a", "b", "x"]})["k"]["ok"] is False)
+    chk("sha 钉非列表→回落 type 语义",
+        compare_task(pin_sha, {"k": 5})["k"]["ok"] is None)
 
     print(f"\n{'ALL PASS' if not fails else 'FAILED: ' + ', '.join(fails)}")
     return 0 if not fails else 1
