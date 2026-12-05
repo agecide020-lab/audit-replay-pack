@@ -1,0 +1,60 @@
+name: cross-machine-replay
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '17 3 * * 0'   # 周日 03:17 (与本地 fuzz 垫片 03:07 错峰)
+  push:
+    branches: [main]
+concurrency:
+  group: machine-log        # 与 recompute.yml 共组: machine-log 分支写者串行, 消除非快进竞态
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-latest          # x86_64 Linux — 与本机 (macOS arm64) 真异构 = §7 底座多样性
+    timeout-minutes: 10
+    permissions:
+      contents: write               # machine-log 分支回推签名需要
+    steps:
+      - uses: actions/checkout@v4    # git SHA 锚定
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: pack integrity (sha 清单 + gzip 流)
+        run: |
+          sha256sum -c payload.sha256
+          gunzip -t data/GSE167308_rawcount.tsv.gz
+      - name: engine replay (IVP_ROOT=checkout)
+        run: |
+          IVP_ROOT=$PWD python3 engine/redlight_triage.py > replay_out.json 2> replay_err.txt; rc=$?
+          echo "engine rc=$rc"; cat replay_err.txt | head -5 || true
+          python3 -c "import json; d=json.load(open('replay_out.json')); print('CLASS', d.get('class')); exit(0 if d.get('class')=='GREEN' else 4)"
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+      - name: cross-machine signature + machine-log 分支落簿 (含 RED 落簿)
+        if: always()
+        run: |
+          if [ ! -f replay_out.json ] || ! python3 -c "import json; json.load(open('replay_out.json'))" 2>/dev/null; then
+            echo "replay_out.json 缺失/损坏 — 不落簿"; exit 0
+          fi
+          python3 - <<'PY'
+          import json, hashlib, platform, time
+          eng = json.load(open('replay_out.json'))
+          body = {
+            "machine": {"system": f"{platform.system()} {platform.machine()} (GitHub runner)",
+                        "repo_sha": __import__('os').environ.get('GITHUB_SHA','')[:12],
+                        "run_id": __import__('os').environ.get('GITHUB_RUN_ID','')},
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "engine": {"class": eng.get("class"), "tenants": list(eng.get("tenants",{}).keys())},
+          }
+          sig = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+          json.dump({"cross_machine_signature": sig, "body": body}, open('sig.json','w'), indent=1)
+          print('SIG', sig[:16], body['engine'])
+          PY
+          line=$(python3 -c "import json; d=json.load(open('sig.json')); print(json.dumps({'ts':d['body']['ts'],'runner':'github-ubuntu-x86_64','repo_sha':d['body']['machine']['repo_sha'],'sig':d['cross_machine_signature'][:16],'class':d['body']['engine']['class']},ensure_ascii=False))")
+          git config user.name "replay-bot" && git config user.email "bot@users.noreply.github.com"
+          git fetch -q origin machine-log 2>/dev/null || true
+          git checkout -q -B machine-log origin/machine-log 2>/dev/null || git checkout -q -b machine-log
+          mkdir -p run && echo "$line" >> run/cross-machine-signatures.jsonl
+          git add run/cross-machine-signatures.jsonl
+          git commit -q -m "cross-machine sig: github-ubuntu-x86_64 $(date -u +%FT%TZ)" || true
+          git push -q origin machine-log

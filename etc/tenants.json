@@ -1,0 +1,199 @@
+{
+ "tenants": {
+  "np-GSE167308-AH": {
+   "pin_trust_initial": "provisional",
+   "version_pins_required": [
+    "数据快照 SHA (GSE167308 rawcount sha256 已钉死在 data_snapshot)",
+    "工具链 lockfile (handoff/toolchain.lock, pip freeze 钉死)",
+    "随机种子与环境 (DESeq2/pydeseq2 确定性管线, 种子写入交付)"
+   ],
+   "data_snapshot": {
+    "rawcount": "data/GSE167308_rawcount.tsv.gz",
+    "sha256": "afc654db1bc142af2aaa4966703e65e0c651342cc4319b6a73996a4d6d6536e0",
+    "phenotype": "data/sample_phenotype.json",
+    "source": "GEO GSE167308 (Pathogenesis of alcoholic hepatitis, 19 样本, 肝微切割细胞 RNA-seq rawcount)",
+    "toolchain_lock": "handoff/toolchain.lock"
+   },
+   "contrast": "Alcoholic hepatitis (n=7) vs Control (n=5)",
+   "slots": {
+    "numeric": {
+     "label": "生产臂 (kimi, pydeseq2 参考实现)",
+     "family": "kimi",
+     "model": "kimi-for-coding",
+     "provider": "kimi",
+     "numbers": "review/np/numbers.json",
+     "task": "生产腿: GSE167308 AH vs Control DEG, venv 锁版本 pydeseq2 管线",
+     "pins": {
+      "status": "provisional (producer-pin)",
+      "declared": "review/np/pins.json",
+      "declaration_basis": "首跑 (无前置钉), verdict exact_match=管线自检完整; 钉值由值守从本交付宣立",
+      "keeper_replay": "p_qc_out 逐字节等, p_deg_out 逐字段等 (2026-12-05)"
+     }
+    },
+    "strict": {
+     "label": "跨族验证臂 (deepseek, 重放+独立实现)",
+     "family": "deepseek",
+     "model": "deepseek-v4-pro",
+     "provider": "deepseek",
+     "numbers": "review/np/strict/numbers.json",
+     "task": "验证腿: 同锁管线全量重放 (确定性) + statsmodels NB GLM 独立实现 (交叉)",
+     "pins": {}
+    }
+   },
+   "pins": {
+    "T1": {
+     "fields": {
+      "n_samples_ah": {
+       "type": "exact",
+       "value": 7
+      },
+      "n_samples_control": {
+       "type": "exact",
+       "value": 5
+      },
+      "genes_after_filter": {
+       "type": "exact",
+       "value": 11442
+      },
+      "total_counts": {
+       "type": "exact",
+       "value": 132063906
+      }
+     }
+    },
+    "T2": {
+     "fields": {
+      "n_deg_fdr05_lfc1": {
+       "type": "exact",
+       "value": 2837
+      },
+      "logfc_mean": {
+       "type": "tolerance",
+       "value": 0.0184224361340424,
+       "rel": 1e-09
+      },
+      "logfc_median": {
+       "type": "tolerance",
+       "value": 0.03690005734506001,
+       "rel": 1e-09
+      },
+      "top5_genes": {
+       "type": "ranked",
+       "value": [
+        "ENSG00000164237",
+        "ENSG00000198099",
+        "ENSG00000138131",
+        "ENSG00000213398",
+        "ENSG00000144476"
+       ],
+       "sha256": "c69581e7e3cd23ba761ee2ad50bce61d30e838949fe9965083fb1608badb556c",
+       "k": 5,
+       "min_overlap": 1.0
+      },
+      "top20_genes": {
+       "type": "ranked",
+       "value": [
+        "ENSG00000164237",
+        "ENSG00000198099",
+        "ENSG00000138131",
+        "ENSG00000213398",
+        "ENSG00000144476",
+        "ENSG00000170921",
+        "ENSG00000108187",
+        "ENSG00000099139",
+        "ENSG00000148218",
+        "ENSG00000070882",
+        "ENSG00000272398",
+        "ENSG00000172955",
+        "ENSG00000060971",
+        "ENSG00000151067",
+        "ENSG00000065057",
+        "ENSG00000140263",
+        "ENSG00000187758",
+        "ENSG00000163683",
+        "ENSG00000142494",
+        "ENSG00000144908"
+       ],
+       "sha256": "e5a2b1cf579907413348008f56bb360dbb9a44f2b1d5e1d03f14eef82097a376",
+       "k": 20,
+       "min_overlap": 0.9
+      },
+      "top50_ranked": {
+       "type": "ranked",
+       "value": [
+        "ENSG00000164237",
+        "ENSG00000198099",
+        "ENSG00000138131",
+        "ENSG00000213398",
+        "ENSG00000144476",
+        "ENSG00000170921",
+        "ENSG00000108187",
+        "ENSG00000099139",
+        "ENSG00000148218",
+        "ENSG00000070882",
+        "ENSG00000272398",
+        "ENSG00000172955",
+        "ENSG00000060971",
+        "ENSG00000151067",
+        "ENSG00000065057",
+        "ENSG00000140263",
+        "ENSG00000187758",
+        "ENSG00000163683",
+        "ENSG00000142494",
+        "ENSG00000144908",
+        "ENSG00000172425",
+        "ENSG00000197461",
+        "ENSG00000166035",
+        "ENSG00000122870",
+        "ENSG00000143149",
+        "ENSG00000122787",
+        "ENSG00000086205",
+        "ENSG00000067798",
+        "ENSG00000162882",
+        "ENSG00000119681",
+        "ENSG00000168306",
+        "ENSG00000134365",
+        "ENSG00000091986",
+        "ENSG00000023697",
+        "ENSG00000119771",
+        "ENSG00000132837",
+        "ENSG00000151365",
+        "ENSG00000114770",
+        "ENSG00000151746",
+        "ENSG00000199488",
+        "ENSG00000163359",
+        "ENSG00000115738",
+        "ENSG00000176894",
+        "ENSG00000150636",
+        "ENSG00000007933",
+        "ENSG00000163638",
+        "ENSG00000204653",
+        "ENSG00000134240",
+        "ENSG00000148057",
+        "ENSG00000198670"
+       ],
+       "sha256": "3ab39e9d5c98e5790549c6d6d65ced7f12e9e6a0cd2da0db15da3e6a63e03ebc",
+       "k": 50,
+       "min_overlap": 0.9
+      },
+      "deg_set_fdr05": {
+       "type": "set",
+       "sha256": "1c44fd9eb2d6a28b2377b1c8891fcdbbe88b1cc6339bfbcc9d61a6d9d9d30e4b",
+       "size": 5830,
+       "source": "review/np/numbers.json T2.deg_set_fdr05 (FDR<0.05 全集, 5830; |logFC|>1 子集= n_deg_fdr05_lfc1 2837)"
+      }
+     }
+    }
+   },
+   "pins_note": "首跑宣言 2026-12-05 (值守=verifier/GLM-host-agent): 生产臂 kimi-for-coding 交付, 值守确定性重推导 p_qc 逐字节等 + p_deg 逐字段等; pin_trust=provisional (单族生产, 待 P5 deepseek 跨族验证后升级)。钉值全文与四源证据: review/np/pins.json + run/np-leg-1/。engine 对照: numbers.json actual vs 本 pins typed 复算",
+   "enabled": true,
+   "verdict_ok": "EXACT_MATCH"
+  }
+ },
+ "first_run_declared": {
+  "at": "2026-12-05T01:21:46",
+  "by": "verifier (keeper, GLM-5.3 @ host-agent)",
+  "protocol": "np-production-task.md 首跑宣言协议",
+  "np_commit": "68edf43"
+ }
+}

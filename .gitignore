@@ -1,0 +1,10 @@
+# CI/本地重放产物 (不入库)
+review/np/p_qc_out.json
+review/np/p_deg_out.json
+review/np/p_qc_filtered_counts.tsv
+run/
+replay_out.json
+replay_err.txt
+sig.json
+sig_line.json
+__pycache__/

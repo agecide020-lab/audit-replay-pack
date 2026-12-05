@@ -1,0 +1,22 @@
+{
+ "np-GSE167308-AH": {
+  "state": "anchored",
+  "since": "2026-12-05 08:36:41",
+  "history": [
+   {
+    "t": "2026-12-05 08:32:53",
+    "event": "dual_confirm",
+    "from": "provisional",
+    "to": "candidate",
+    "note": ""
+   },
+   {
+    "t": "2026-12-05 08:36:41",
+    "event": "anchor_confirm",
+    "from": "candidate",
+    "to": "anchored",
+    "note": "人工锚定: 用户指令「锚定」(2026-12-05). 依据链: deepseek-v4-pro 跨族独立复算 exact_match (T1x4+T2x6 全钉 EXACT) + 值守独立复核 + 钉==生产防篡改终检 + 四源模型印证 + anndata bug 双族独立同根因. 污染注记在案 (T2 严格独立性受限, 置信锚=T1+结构+确定性重算)."
+   }
+  ]
+ }
+}

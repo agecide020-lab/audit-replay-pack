@@ -1,0 +1,71 @@
+name: monthly-recompute
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '23 4 1 * *'   # 每月 1 日 04:23 UTC — 与周频 replay (03:17) 错峰
+concurrency:
+  group: machine-log        # 与 replay.yml 共组: machine-log 分支写者串行, 消除非快进竞态
+  cancel-in-progress: false
+jobs:
+  recompute:
+    runs-on: ubuntu-latest          # x86_64 Linux — 与生产底座真异构
+    timeout-minutes: 45
+    permissions:
+      contents: write               # machine-log 回推需要
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: pack integrity (sha 清单 + gzip 流)
+        run: |
+          sha256sum -c payload.sha256
+          gunzip -t data/GSE167308_rawcount.tsv.gz
+      - name: install locked toolchain (toolchain.lock 全钉)
+        run: pip install -q -r toolchain.lock
+      - name: full recompute (生产管线 scrub 版: QC → DEG)
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          export NP_ROOT="$PWD"
+          python3 -u pipeline/p_qc.py
+          python3 -u pipeline/p_deg.py
+      - name: verdict vs pins (GREEN/AMBER 过, RED 挂)
+        run: |
+          set +e
+          python3 engine/recompute_verify.py
+          rc=$?
+          set -e
+          echo "verify rc=$rc (0=GREEN, 3=AMBER, 4=RED)"
+          if [ "$rc" -eq 4 ]; then exit 4; fi
+      - name: signature + machine-log 分支落簿 (含 RED 落簿)
+        if: always()
+        run: |
+          if [ ! -f run/recompute_verdict.json ]; then echo "无裁决文件 (上游早挂) — 不落簿"; exit 0; fi
+          python3 - <<'PY'
+          import json, hashlib, platform, time, os
+          v = json.load(open('run/recompute_verdict.json'))
+          body = {
+            "machine": {"system": f"{platform.system()} {platform.machine()} (GitHub runner)",
+                        "repo_sha": os.environ.get('GITHUB_SHA','')[:12],
+                        "run_id": os.environ.get('GITHUB_RUN_ID','')},
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "engine": {"class": v.get("class"), "kind": "recompute-pipeline",
+                       "max_rel_diff": v.get("floats",{}).get("max_rel_diff"),
+                       "byte_identical": all(b.get("identical") for k,b in v.get("byte_level",{}).items() if isinstance(b,dict))},
+          }
+          sig = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+          open('sig_line.json','w').write(json.dumps(
+            {"ts": body["ts"], "runner": "github-ubuntu-x86_64", "repo_sha": body["machine"]["repo_sha"],
+             "sig": sig[:16], "class": body["engine"]["class"], "kind": "recompute",
+             "max_rel_diff": body["engine"]["max_rel_diff"]}, ensure_ascii=False))
+          print('SIG', sig[:16], body["engine"]["class"])
+          PY
+          line=$(cat sig_line.json)
+          git config user.name "replay-bot" && git config user.email "bot@users.noreply.github.com"
+          git fetch -q origin machine-log 2>/dev/null || true
+          git checkout -q -B machine-log origin/machine-log 2>/dev/null || git checkout -q -b machine-log
+          mkdir -p run && echo "$line" >> run/cross-machine-signatures.jsonl
+          git add run/cross-machine-signatures.jsonl
+          git commit -q -m "recompute sig: github-ubuntu-x86_64 $(date -u +%FT%TZ)" || true
+          git push -q origin machine-log

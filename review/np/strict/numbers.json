@@ -1,0 +1,57 @@
+{
+ "task": "np-GSE167308-AH 验证腿 (deepseek-v4-pro 跨族独立复核) — T1 环境锁+过滤语义 / T2 DEG 全量",
+ "executor": {
+  "model": "deepseek-v4-pro",
+  "family": "deepseek",
+  "provider": "deepseek",
+  "pinned_model_override": "deepseek::deepseek-v4-pro",
+  "override_took_effect": true,
+  "evidence": "four-source: 卡 override t_override_card / supervisor spawn cmd / agent.log 会话模型行 (session-redacted) / v_meta.json executor 字段",
+  "same_family_as_production": false,
+  "same_family_as_first_line_auditor": false
+ },
+ "executed_at": "2026-12-05 07:20-08:12 (attempt-2 续会链: leg3 裁决 7m50s + leg4 补丁+DEG 34m14s + leg5 台账 1m52s; 首跑史: attempt-1 2026-12-05 01:0x 死于读-压缩窒息)",
+ "evidence_package": {
+  "root": "np-audit-tree/review/np",
+  "worker_artifacts": ["v_deg.py (sha16 794fbc8a2c7ef48d, 全程冻结)", "v_pipeline.py (运行器, anndata squeeze 补丁隔离)", "v_qc.py", "v_deg_out.json", "v_numbers.json", "v_meta.json (含 contamination_ledger 与 anndata_patch 全文)", "v_qc.json", "v_qc_out.json"],
+  "source": "converted from v_numbers.json (worker 交付) → 引擎 slot 格式; 转换值守执行, 零数值改动"
+ },
+ "results": {
+  "T1": {
+   "expected": {
+    "n_samples_ah": 7,
+    "n_samples_control": 5,
+    "genes_after_filter": 11442,
+    "total_counts": 132063906
+   },
+   "actual": {
+    "n_samples_ah": 7,
+    "n_samples_control": 5,
+    "genes_after_filter": 11442,
+    "total_counts": 132063906
+   },
+   "match": true,
+   "semantics": "total_counts=原始矩阵 12 对比样本过滤前总和 (值守裁决 2026-12-05 07:20; 过滤后口径=129679450; 规格书 L15 措辞歧义由 worker 取证在案)"
+  },
+  "T2": {
+   "expected": {
+    "n_deg_fdr05_lfc1": 2837,
+    "logfc_mean_allgenes": -0.1791680331068235,
+    "logfc_median_allgenes": -0.04994102924327807,
+    "deg_set_fdr05": 5830
+   },
+   "actual": {
+    "n_deg_fdr05_lfc1": 2837,
+    "logfc_mean_allgenes": -0.1791680331068235,
+    "logfc_median_allgenes": -0.04994102924327807,
+    "deg_set_fdr05": 5830
+   },
+   "match": true,
+   "detail": "top20/top50 逐位基因ID+logFC+padj 精确命中 (logFC 16位小数); deg_set_fdr05 sha256 逐字符同 (v_deg_out vs pins)"
+  }
+ },
+ "verdict": "exact_match",
+ "mismatches": [],
+ "grade": "L4-strict 候选: 异族 deepseek 严格槽, 数字全钉 EXACT; 污染事故如实台账 (pre-peek n_deg=2837+top20 前二) → T2 严格独立性受限, 置信锚=T1+结构+确定性重算",
+ "notes": "anndata 0.12.19 × pydeseq2 0.5.0 不兼容由生产臂与验证臂各自独立根因并各自补丁 (双族命中=根因真实强佐证); 统计语义参数零改动, anndata 补丁为纯兼容层 (squeeze 1D)"
+}
