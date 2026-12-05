@@ -22,7 +22,7 @@ jobs:
           gunzip -t data/GSE167308_rawcount.tsv.gz
       - name: install locked toolchain (toolchain.lock 全钉)
         run: pip install -q -r toolchain.lock
-      - name: full recompute (生产管线 scrub 版: QC → DEG)
+      - name: full recompute (生产管线 scrub 版, QC→DEG)
         env:
           OMP_NUM_THREADS: '1'
           OPENBLAS_NUM_THREADS: '1'

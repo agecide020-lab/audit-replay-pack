@@ -1,8 +1,9 @@
-# CI/本地重放产物 (不入库)
+# CI/本地重放产物 (不入库) — 注意 run/ 下签名簿必须可 add (machine-log 分支)
 review/np/p_qc_out.json
 review/np/p_deg_out.json
 review/np/p_qc_filtered_counts.tsv
-run/
+run/*
+!run/cross-machine-signatures.jsonl
 replay_out.json
 replay_err.txt
 sig.json
