@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""redlight_triage.py v2.3 — IVP 多租户红绿灯分诊与自动修复引擎 (2026-12-02, keeper/host-agent/GLM)
+"""redlight_triage.py v2.4 — IVP 多租户红绿灯分诊与自动修复引擎 (2026-12-02, keeper/host-agent/GLM)
+
+v2.3 → v2.4 (CHG-20261206-006 沙盒闸): KANBAN_DB/CLUES 支持环境重定向
+(HERMES_KANBAN_DB / IVP_CLUES) — 测试租户铸卡与线索零渗生产库/收件箱;
+生产语义默认不变 (无环境变量时行为与 v2.3 完全一致)。
 
 v2.2 → v2.3 (墓碑不遮蔽证据, 实弹暴露): 双生 worker 其中一路由失败按卡 §0 交付
 墓碑回件 (全 not_executed, match null) → 旧逻辑两处假绿面: (a) 版本解析 v2>0 无脑
@@ -57,8 +61,8 @@ from pin_lifecycle import SEVERITY, PinLedger, adjudicate_task  # noqa: E402
 
 DEFAULT_ROOT = os.environ.get("IVP_ROOT", os.path.expanduser("~/mathrsi-audit-20261202"))
 HERMES = os.path.expanduser("~/.ivp-agent/agent/venv/bin/python3")
-CLUES = os.path.expanduser("~/.ivp-agent/inbox/clues")
-KANBAN_DB = os.path.expanduser("~/.ivp-agent/kanban.db")
+CLUES = os.environ.get("IVP_CLUES", os.path.expanduser("~/.ivp-agent/inbox/clues"))  # CHG-006: 测试沙盒可重定向
+KANBAN_DB = os.environ.get("HERMES_KANBAN_DB", os.path.expanduser("~/.ivp-agent/kanban.db"))  # CHG-006: 沙盒闸 (ivp-agent CLI 原生同读此环境变量, 生产默认不变)
 
 SEVERITY = dict(SEVERITY)
 SEVERITY.update({"WAITING": 0, "R1": 1, "R1-WAITING": 1, "R1-INC": 1,
@@ -157,7 +161,7 @@ def _clue(level, tenant, msg, extra=""):
     try:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(f"""# 线索-探索: cross-review {name} ({tenant})
-- 生成: {time.strftime('%F')} IVP 红灯分诊引擎 v2.3 (redlight_triage.py)
+- 生成: {time.strftime('%F')} IVP 红灯分诊引擎 v2.4 (redlight_triage.py)
 - 维度: 外部声明独立复核闭环 (IVP L4)
 - 置信: 机器分诊, 分类规则钉定于分诊器源码 + pin_lifecycle 状态机
 
