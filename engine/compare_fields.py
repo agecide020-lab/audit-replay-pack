@@ -175,6 +175,9 @@ def _set(pinned, delivered, spec):
         return None, f"shape: need lists/sets"
     set_p = {canon(x) for x in pinned}
     set_d = {canon(x) for x in delivered}
+    sz = spec.get("size")   # CHG-022 F2: size 钉 — 交付集基数 (uniq) 须相符, 否则 False (不靠 tol 豁免)
+    if isinstance(sz, int) and not isinstance(sz, bool) and len(set_d) != sz:
+        return False, f"size: 钉={sz} ≠ delivered uniq={len(set_d)} (基数不符)"
     missing = set_p - set_d
     extra = set_d - set_p
     tol = spec.get("tol", 0)
@@ -230,7 +233,15 @@ def compare_task(pin_fields, actual):
             sha = spec.get("sha256")
             if sha and isinstance(val, list) and all(isinstance(x, str) for x in val):
                 h = hashlib.sha256(("\n".join(val) + "\n").encode("utf-8")).hexdigest()
-                if h == sha:
+                # CHG-022 F2 (KEYFORGE §8.6, 2026-12-28, INTK-34 verifier裁 ③「施」; lab DESIGN §19.2): size 钉不再是死字段 —
+                #   sha 命中后基数须相符 (len == size 且 uniq == size); 留出 v2 H06 (size 5830→5829) 曾仍绿。size 缺省 → 旧行为。
+                sz = spec.get("size")
+                sz = sz if (isinstance(sz, int) and not isinstance(sz, bool)) else None
+                if h == sha and sz is not None and not (len(val) == sz and len(set(val)) == sz):
+                    out[field] = {"ok": False, "type": "sha256",
+                                  "expected": sha[:16] + "…", "actual": h[:16] + "…",
+                                  "detail": f"{field}: sha 钉命中但基数不符 — size 钉={sz}, delivered len={len(val)} uniq={len(set(val))}"}
+                elif h == sha:
                     out[field] = {"ok": True, "type": "sha256",
                                   "expected": sha[:16] + "…", "actual": h[:16] + "…",
                                   "detail": f"sha 钉命中 ({len(val)} 项, 规范形 nl+lf)"}
@@ -314,6 +325,15 @@ def _selftest():
     chk("sha 钉成员篡改→失配", compare_task(pin_sha, {"k": ["a", "b", "x"]})["k"]["ok"] is False)
     chk("sha 钉非列表→回落 type 语义",
         compare_task(pin_sha, {"k": 5})["k"]["ok"] is None)
+    # size 钉 (CHG-022 F2, 2026-12-28): sha 命中后基数须相符 — 死字段修活; 缺省 → 旧行为
+    pin_sz = {"k": {"type": "set", "sha256": sha_ok, "size": 3}}
+    chk("size 钉相符→True", compare_task(pin_sz, {"k": ["a", "b", "c"]})["k"]["ok"] is True)
+    r_sz = compare_task({"k": {"type": "set", "sha256": sha_ok, "size": 2}}, {"k": ["a", "b", "c"]})["k"]
+    chk("size 钉篡改(3→2) sha 命中仍 False", r_sz["ok"] is False and "基数不符" in r_sz["detail"])
+    chk("size 钉缺省→旧行为 True", compare_task(pin_sha, {"k": ["a", "b", "c"]})["k"]["ok"] is True)
+    chk("_set size 钉: uniq 不符→False", _set(["a", "b"], ["a", "b", "c"], {"type": "set", "size": 2})[0] is False)
+    chk("_set size 钉: 相符→True", _set(["a", "b"], ["a", "b"], {"type": "set", "size": 2})[0] is True)
+    chk("_set 无 size→旧行为", _set(["a", "b"], ["a", "b"], {"type": "set"})[0] is True)
 
     print(f"\n{'ALL PASS' if not fails else 'FAILED: ' + ', '.join(fails)}")
     return 0 if not fails else 1

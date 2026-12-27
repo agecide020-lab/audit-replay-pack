@@ -1,6 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""redlight_triage.py v2.4 — IVP 多租户红绿灯分诊与自动修复引擎 (2026-12-02, keeper/host-agent/GLM)
+"""redlight_triage.py v2.5 — IVP 多租户红绿灯分诊与自动修复引擎 (2026-12-02, keeper/host-agent/GLM)
+
+v2.4 → v2.5 (CHG-20261228-007 INTK-34 F2/F3/F4, 留出重判暴露的三处语义洞):
+  F4 引擎消费 pin 生命周期状态与 pin_trust_initial —— 值 ∉ STATES
+     (provisional/candidate/anchored/refuted) → R3 `pin_trust_initial_invalid:<v>` /
+     `pin_state_invalid:<v>` (旧版 state_of 原样回传, "released" 之类非法态被当 anchored 用);
+  F3 自报 verdict_ok 合同: 非 (字符串|列表) 或成员经规范化 ∉ {EXACTMATCH, MATCH} → R3
+     `verdict_ok_invalid:<v>` (旧版 `_norm_verdict(True)` → "TRUE" 永不命中 → 任何真值都放行);
+     合同合法但槽 verdict ∉ ok 集 且逐任务无确定偏差 → R1 (旧版同, 措辞补"矛盾态");
+  F2 sha 钉基数: delivered 为列表时 len(delivered)==size 且 len(set)==size 才算命中
+     (旧版 sha 命中即 ok, size 钉 5829 vs 实际 5830 仍放行); compare_fields 同步校验.
+  正控制: 真树 (mathrsi 根 / 公网 pack 根) --dry-run 输出与 v2.4 逐字节同 (19.2 越界即回滚).
 
 v2.3 → v2.4 (CHG-20261206-006 沙盒闸): KANBAN_DB/CLUES 支持环境重定向
 (HERMES_KANBAN_DB / IVP_CLUES) — 测试租户铸卡与线索零渗生产库/收件箱;
@@ -45,7 +56,7 @@ review/triage.json 状态去重(v1.2 行为保持)。
   实弹:   python3 redlight_triage.py
   演习:   python3 redlight_triage.py --dry-run            # 不开卡/不通知/不落盘
   换根:   python3 redlight_triage.py --root <dir>          # 合成租户根(测试)
-  自测:   python3 redlight_triage.py --selftest            # 11 场景电池, 退出码 0/1
+  自测:   python3 redlight_triage.py --selftest            # 16 场景电池 (16 含 16a–16f), 退出码 0/1
 """
 import json
 import os
@@ -58,8 +69,9 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from compare_fields import canon, compare_task, same_as  # noqa: E402
 from pin_lifecycle import SEVERITY, PinLedger, adjudicate_task  # noqa: E402
+import pin_lifecycle  # noqa: E402  (CHG-022 F4: STATES 词表)
 
-DEFAULT_ROOT = os.environ.get("IVP_ROOT", os.path.expanduser("~/mathrsi-audit-20261202"))
+DEFAULT_ROOT = os.environ.get("IVP_ROOT", os.path.expanduser("~/mathrsi-tree"))
 HERMES = os.path.expanduser("~/.ivp-agent/agent/venv/bin/python3")
 CLUES = os.environ.get("IVP_CLUES", os.path.expanduser("~/.ivp-agent/inbox/clues"))  # CHG-006: 测试沙盒可重定向
 KANBAN_DB = os.environ.get("HERMES_KANBAN_DB", os.path.expanduser("~/.ivp-agent/kanban.db"))  # CHG-006: 沙盒闸 (ivp-agent CLI 原生同读此环境变量, 生产默认不变)
@@ -161,7 +173,7 @@ def _clue(level, tenant, msg, extra=""):
     try:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(f"""# 线索-探索: cross-review {name} ({tenant})
-- 生成: {time.strftime('%F')} IVP 红灯分诊引擎 v2.4 (redlight_triage.py)
+- 生成: {time.strftime('%F')} IVP 红灯分诊引擎 v2.5 (redlight_triage.py)
 - 维度: 外部声明独立复核闭环 (IVP L4)
 - 置信: 机器分诊, 分类规则钉定于分诊器源码 + pin_lifecycle 状态机
 
@@ -176,8 +188,8 @@ def _clue(level, tenant, msg, extra=""):
 - R4 特别项: 触发深卡 §2 双证据复核(catalog 版本漂移嫌疑)
 
 ## 数据直连
-- ~/mathrsi-audit-20261202/review/triage.json
-- ~/mathrsi-audit-20261202/handoff/VERIFICATION-LOOP.md · handoff/IVP-TENANT-SPEC.md
+- ~/mathrsi-tree/review/triage.json
+- ~/mathrsi-tree/handoff/VERIFICATION-LOOP.md · handoff/IVP-TENANT-SPEC.md
 """)
     except Exception:  # noqa: BLE001
         pass
@@ -321,8 +333,16 @@ def triage_tenant(tid, tc, engine_root, ledger, dry=False):
     root = tc.get("root") or engine_root
     tc = dict(tc)
     tc["_root"] = root
-    pin_state = ledger.state_of(tid, tc.get("pin_trust_initial", "anchored"))
+    _init = tc.get("pin_trust_initial", "anchored")
+    pin_state = ledger.state_of(tid, _init)
     tc["_pin_state"] = pin_state
+    # CHG-022 F4 (KEYFORGE §8.6, 2026-12-28, INTK-34 verifier裁 ③「施」; lab DESIGN §19.2 预注册): 钉状态词表闭合 —
+    #   台账 state / 租户 pin_trust_initial ∉ STATES 不再流入 adjudicate (留出 v3 H02 state=released / v1 H07 pin_trust_initial=trusted
+    #   曾被 mode_of 当「生产者钉」→ 零偏差 → MATCH → 假绿)。合同/台账损坏 = R3 冻结待人工, 不出绿; 在解析槽位前 return。
+    for _k, _v in (("pin_trust_initial", _init), ("pin_state", pin_state)):
+        if _v not in pin_lifecycle.STATES:
+            return {"class": "R3", "pin_state": pin_state, "delivered": [], "verdicts": {}, "tasks": {}, "slots": {},
+                    "actions": ["%s_invalid:%s (合法: %s) → 租户配置/钉台账损坏, 冻结待人工, 不出绿" % (_k, _v, "|".join(pin_lifecycle.STATES))]}
     slots = tc.get("slots", {})
     resolved, data = {}, {}
     tombstones = []
@@ -337,11 +357,22 @@ def triage_tenant(tid, tc, engine_root, ledger, dry=False):
         data[s] = _load(os.path.join(root, rel))
     delivered = [s for s, d in data.items() if isinstance(d, dict) and "_err" not in d]
     verdicts = {s: _norm_verdict(data[s].get("verdict")) for s in delivered}
-    ok_words = {_norm_verdict(tc.get("verdict_ok", "EXACT_MATCH")), "EXACTMATCH"}
+    # CHG-022 F3 (KEYFORGE §8.6, 2026-12-28, INTK-34 verifier裁 ③「施」; lab DESIGN §19.2): verdict_ok 是合同对「什么自报 verdict 算绿」的声明 —
+    #   引擎**消费**它 (精确集), 不再只读取并无条件并入 EXACTMATCH (留出 v2 H08 verdict_ok=true 曾 → ok_words={TRUE,EXACTMATCH}
+    #   → 字段成死字段 → 假绿)。非字符串/空串 → 合同损坏 → R3 冻结待人工, 不出绿。
+    _vo = tc.get("verdict_ok")
     rep = {"class": "WAITING", "pin_state": pin_state, "delivered": delivered,
            "verdicts": verdicts, "tasks": {}, "actions": [],
            "slots": {s: {"resolved": resolved[s]["path"], "version": resolved[s]["version"],
                          "verdict": verdicts.get(s)} for s in resolved}}
+    if _vo is None:
+        ok_words = {"EXACTMATCH"}
+    elif isinstance(_vo, str) and _norm_verdict(_vo):
+        ok_words = {_norm_verdict(_vo)}
+    else:
+        rep["class"] = "R3"
+        rep["actions"].append("verdict_ok_invalid:%r (须为非空字符串, 如 EXACT_MATCH) → 租户合同损坏, 冻结待人工, 不出绿" % (_vo,))
+        return rep
 
     if not delivered:
         return rep
@@ -492,9 +523,10 @@ def triage_tenant(tid, tc, engine_root, ledger, dry=False):
                         for s in delivered)
         missing = [tn for tn in pins if any(per[s].get(tn) is None for s in delivered)]
         if not all_green:
-            # verdict 红/混合 但逐任务无偏差 → 矛盾态, 人工看
+            # verdict 红/混合 但逐任务无偏差 → 矛盾态, 人工看 (CHG-022 F3b: 文案点明 ok 集来自合同 verdict_ok)
             rep["class"] = "R1"
-            rep["actions"].append("verdict 声称 MISMATCH 但逐任务无确定偏差(矛盾态): " +
+            rep["actions"].append("自报 verdict ∉ 合同 ok 集 (verdict_ok=%s → %s) 且逐任务无确定偏差(矛盾态): " %
+                                  (_vo if _vo is not None else "<缺省>", "|".join(sorted(ok_words))) +
                                   json.dumps(verdicts, ensure_ascii=False))
         elif missing:
             rep["class"] = "R1-INC"
@@ -863,6 +895,29 @@ def _selftest():
                                  "review/strict/numbers-v2.json": tomb})
     rc, out = run(r)
     chk("15d 纯墓碑→R1-INC (空判≠吻合)", out["class"] == "R1-INC")
+    # 16 (CHG-022, KEYFORGE §8.6, 2026-12-28, INTK-34 verifier裁 ③「施」): 合同/台账死字段修活 — 引擎消费 state / verdict_ok
+    #   复刻留出集三例假绿 (v3 H02 state=released / v1 H07 pin_trust_initial=trusted / v2 H08 verdict_ok=true) + 正控制 (真数据形态不变)
+    ok_np = {"verdict": "EXACT_MATCH", "results": {"T1": {"actual": {"sumF": 13565}, "match": True}}}
+    good = {"review/np/numbers.json": ok_np, "review/np/strict/numbers.json": ok_np}
+    r = _mkroot({"np": N}, good)
+    rc, out = run(r)
+    chk("16a 正控制 np GREEN 不变", out["class"] == "GREEN")
+    r = _mkroot({"np": N}, dict(good, **{"etc/pin_states.json": {"np": {"state": "released"}}}))
+    rc, out = run(r)
+    chk("16b F4 台账 state=released → R3 不出绿", out["class"] == "R3" and "pin_state_invalid:released" in json.dumps(out["actions"]))
+    r = _mkroot({"np": dict(N, pin_trust_initial="trusted")}, good)
+    rc, out = run(r)
+    chk("16c F4 pin_trust_initial=trusted → R3 不出绿", out["class"] == "R3" and "pin_trust_initial_invalid:trusted" in json.dumps(out["actions"]))
+    r = _mkroot({"np": dict(N, verdict_ok=True)}, good)
+    rc, out = run(r)
+    chk("16d F3 verdict_ok=true → R3 不出绿", out["class"] == "R3" and "verdict_ok_invalid:True" in json.dumps(out["actions"]))
+    r = _mkroot({"np": dict(N, verdict_ok="SUPER_MATCH")}, good)
+    rc, out = run(r)
+    chk("16e F3 verdict_ok=SUPER_MATCH 精确集 → 槽 EXACT_MATCH ∉ ok 集 → R1 非绿",
+        out["class"] == "R1" and "SUPER_MATCH" in json.dumps(out["actions"], ensure_ascii=False))
+    r = _mkroot({"np": dict(N, verdict_ok="EXACT MATCH")}, good)
+    rc, out = run(r)
+    chk("16f F3 verdict_ok='EXACT MATCH' 归一 EXACTMATCH → GREEN 不变", out["class"] == "GREEN")
 
     print(f"\n{'ALL PASS' if not fails else 'FAILED: ' + ', '.join(fails)}")
     return 0 if not fails else 1
