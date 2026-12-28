@@ -16,7 +16,32 @@
     "from": "candidate",
     "to": "anchored",
     "note": "人工锚定: 用户指令「锚定」(2026-12-05). 依据链: deepseek-v4-pro 跨族独立复算 exact_match (T1x4+T2x6 全钉 EXACT) + 值守独立复核 + 钉==生产防篡改终检 + 四源模型印证 + anndata bug 双族独立同根因. 污染注记在案 (T2 严格独立性受限, 置信锚=T1+结构+确定性重算)."
+   },
+   {
+    "t": "2026-12-28 20:46:45",
+    "event": "pin_set_record",
+    "from": "anchored",
+    "to": "anchored",
+    "note": "count=9 sha256=c5c186c6af90 | CHG-018/019 F6 锚定钉集快照回填 (INTK-40 ② verifier回显即裁; lab DESIGN §24.1): 以当前注册表为准 (76b4f2c 12-05 13:16 钉清理后 T1x4+T2x5); 锚定 note 写 T2x6 与现 5 的差异如实记录, 旧钉是否复原由verifier裁"
    }
-  ]
+  ],
+  "pin_set": {
+   "count": 9,
+   "sha256": "c5c186c6af905e26f245397fc800a2cc77bc84587d8d1147c9449ca468892639",
+   "names": [
+    "T1.genes_after_filter",
+    "T1.n_samples_ah",
+    "T1.n_samples_control",
+    "T1.total_counts",
+    "T2.deg_set_fdr05",
+    "T2.logfc_mean",
+    "T2.logfc_median",
+    "T2.n_deg_fdr05_lfc1",
+    "T2.top50_ranked"
+   ],
+   "at": "2026-12-28 20:46:45",
+   "note": "CHG-018/019 F6 锚定钉集快照回填 (INTK-40 ② verifier回显即裁; lab DESIGN §24.1): 以当前注册表为准 (76b4f2c 12-05 13:16 钉清理后 T1x4+T2x5); 锚定 note 写 T2x6 与现 5 的差异如实记录, 旧钉是否复原由verifier裁",
+   "tool": "pin_lifecycle.pin_set v1 (CHG-018 F6)"
+  }
  }
 }

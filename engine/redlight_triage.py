@@ -1,6 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""redlight_triage.py v2.5 — IVP 多租户红绿灯分诊与自动修复引擎 (2026-12-02, keeper/host-agent/GLM)
+"""redlight_triage.py v2.6 — IVP 多租户红绿灯分诊与自动修复引擎 (2026-12-02, keeper/host-agent/GLM)
+
+v2.5 → v2.6 (CHG-20261228-018 INTK-40 ② F6/F7/F8, 留出重判暴露的引擎洞; verifier 17:4x 回显即裁 F5–F8; lab DESIGN §24.1 预注册 / §24.3 偏离):
+  F5 actual_missing: **本版未施** — lab 实测 strict 版 (自报吻合却缺钉定字段 → R3) 令真树正控制越界: mathrsi 15 项 / np 3 项钉定字段
+     在真交付中以别名未登记的形状缺席 (g(10,16)/K_pivots/gen41/logfc_mean_allgenes), 现行 GREEN 本就建立在少比之上 → 升级verifier裁 (§24.3).
+  F6 钉集快照: 台账 <tid>.pin_set {count, sha256, names} (pin_lifecycle.py pin-set, 只在 anchored 记) 在场才检 —
+     快照有/注册表无 → R3 `pin_set_shrink:<T.f>` / 注册表有/快照无 → `pin_set_unrecorded` / 名同 sha 异 → `pin_set_value_drift`
+     (旧版只遍历现存钉, 删钉 = 少比一项 → GREEN; v1r1 H08); 快照缺 → 不激活 (如实: MR 租户无台账条目);
+  F7 pin_since_implausible: 台账有状态变更史 (最后一个 from≠to 事件 t=τ) 时 since ∉ [τ, τ+2s] 或不可解析 → R3
+     (旧版 since 不参与任何判定; v5r1 H03 since=1970-01-01);
+  F8 pin_history_inconsistent: history 非空时 t 非降、h[i].from==h[i-1].to、h[-1].to==state、from/to∈STATES、t 可解析,
+     任一破 → R3 (旧版只读 state; v5r1 H04 history 旋转 1 位).
+  正控制: 真树 (mathrsi 根 / 公网 pack 根) --dry-run 输出与 v2.5 逐字节同 (19.2 越界即回滚); selftest 17a–17f.
 
 v2.4 → v2.5 (CHG-20261228-007 INTK-34 F2/F3/F4, 留出重判暴露的三处语义洞):
   F4 引擎消费 pin 生命周期状态与 pin_trust_initial —— 值 ∉ STATES
@@ -328,6 +340,54 @@ def _body_third_reviewer(tc, slot_lines, third_path):
 # ----------------------------------------------------------------------------
 
 
+def _ledger_issues(ent):
+    """CHG-018 F7/F8 (DESIGN §24.1): 台账条目自洽 — 返回 [(code, detail)]。
+    F8 history: t 非降 · h[i].from==h[i-1].to · h[-1].to==state · from/to∈STATES · t 可解析 (合同/台账损坏同口径: 不出绿).
+    F7 since: 有状态变更史 (最后一个 from≠to 事件 t=τ) 时 since∈[τ, τ+2s] (advance 同调用双 _now), 不可解析亦 R3."""
+    out = []
+    state = ent.get("state")
+    hist = ent.get("history") or []
+    fmt = "%Y-%m-%d %H:%M:%S"
+
+    def _t(v):
+        try:
+            return time.strptime(str(v), fmt)
+        except Exception:
+            return None
+
+    if hist:
+        prev_to, prev_t = None, None
+        for i, h in enumerate(hist):
+            fr, to, t = (h or {}).get("from"), (h or {}).get("to"), (h or {}).get("t")
+            tt = _t(t)
+            if tt is None:
+                out.append(("pin_history_inconsistent", "h[%d].t 不可解析:%r" % (i, t)))
+            if fr not in pin_lifecycle.STATES or to not in pin_lifecycle.STATES:
+                out.append(("pin_history_inconsistent", "h[%d] from/to ∉ STATES:%r→%r" % (i, fr, to)))
+            if prev_to is not None and fr != prev_to:
+                out.append(("pin_history_inconsistent", "h[%d].from=%r ≠ h[%d].to=%r (链断/乱序)" % (i, fr, i - 1, prev_to)))
+            if prev_t is not None and tt is not None and tt < prev_t:
+                out.append(("pin_history_inconsistent", "h[%d].t=%s 早于 h[%d].t=%s" % (i, t, i - 1, hist[i - 1].get("t"))))
+            prev_to, prev_t = to, tt
+        if prev_to is not None and prev_to != state:
+            out.append(("pin_history_inconsistent", "h[-1].to=%r ≠ state=%r" % (prev_to, state)))
+    since = ent.get("since")
+    if since is not None:
+        changes = [h for h in hist if (h or {}).get("from") != (h or {}).get("to")]
+        ts = _t(since)
+        if ts is None:
+            out.append(("pin_since_implausible", "since 不可解析:%r" % (since,)))
+        elif changes:
+            tau = _t(changes[-1].get("t"))
+            if tau is None:
+                out.append(("pin_since_implausible", "最后状态变更 h.t 不可解析:%r" % (changes[-1].get("t"),)))
+            else:
+                d = time.mktime(ts) - time.mktime(tau)
+                if d < 0 or d > 2:
+                    out.append(("pin_since_implausible", "since=%s ∉ [%s, +2s] (最后状态变更时刻)" % (since, changes[-1].get("t"))))
+    return out
+
+
 def triage_tenant(tid, tc, engine_root, ledger, dry=False):
     """返回 {class, pin_state, tasks, actions, changed_events}。全部动作受 dry 门控。"""
     root = tc.get("root") or engine_root
@@ -343,6 +403,17 @@ def triage_tenant(tid, tc, engine_root, ledger, dry=False):
         if _v not in pin_lifecycle.STATES:
             return {"class": "R3", "pin_state": pin_state, "delivered": [], "verdicts": {}, "tasks": {}, "slots": {},
                     "actions": ["%s_invalid:%s (合法: %s) → 租户配置/钉台账损坏, 冻结待人工, 不出绿" % (_k, _v, "|".join(pin_lifecycle.STATES))]}
+    # CHG-018 F6/F7/F8 (KEYFORGE §8.6, 2026-12-28, INTK-40 ② verifier回显即裁; lab DESIGN §24.1 预注册): 台账自洽 + 钉集 vs 锚定快照 —
+    #   留出 v1r1 H08 (删钉少比一项) / v5r1 H03 (since=1970) / H04 (history 旋转) 曾 → GREEN。台账/钉集与快照不一致 = R3 冻结待人工, 不出绿;
+    #   在解析槽位前 return。F6 快照缺 → 不激活 (不冒充已检); 旧版 pin_lifecycle 无 check_pin_set 时跳过。
+    _ledger_problems = _ledger_issues(getattr(ledger, "data", {}).get(tid) or {})
+    if hasattr(ledger, "check_pin_set"):
+        _ps = ledger.check_pin_set(tid, tc.get("pins") or {})
+        if _ps:
+            _ledger_problems.append(_ps)
+    if _ledger_problems:
+        return {"class": "R3", "pin_state": pin_state, "delivered": [], "verdicts": {}, "tasks": {}, "slots": {},
+                "actions": ["%s:%s → 钉台账/钉集与锚定快照不一致, 冻结待人工, 不出绿" % (c, d) for c, d in _ledger_problems]}
     slots = tc.get("slots", {})
     resolved, data = {}, {}
     tombstones = []
@@ -918,6 +989,51 @@ def _selftest():
     r = _mkroot({"np": dict(N, verdict_ok="EXACT MATCH")}, good)
     rc, out = run(r)
     chk("16f F3 verdict_ok='EXACT MATCH' 归一 EXACTMATCH → GREEN 不变", out["class"] == "GREEN")
+
+    # 17 (CHG-018, INTK-40 ② verifier回显即裁; lab DESIGN §24.1): 留出重判四处引擎洞 — 复刻 v5r1 H07 / v1r1 H08 / v5r1 H03 / v5r1 H04 + 正控制
+    import copy as _copy
+    # F5 (本版未施, 见 §24.3): 保留一例钉住「现行口径下改名 actual 字段 = ok None 不入偏差 → 仍 GREEN」— 待verifier裁后翻为 R3 断言
+    ok_nm = {"verdict": "EXACT_MATCH", "results": {"T1": {"actual": {"sumF_renamed": 13565}}}}
+    r = _mkroot({"np": N}, {"review/np/numbers.json": ok_nm, "review/np/strict/numbers.json": ok_nm})
+    rc, out = run(r)
+    chk("17a F5 未施钉现状: 自报吻合缺钉定字段 → 仍 GREEN (正控制越界, 待verifier裁)", out["class"] == "GREEN")
+    # F6: 钉集快照 — 用 pin_lifecycle 记快照后删钉 / 改值 / 加钉
+    led_ent = {"state": "anchored", "since": "2026-12-05 08:36:41",
+               "history": [{"t": "2026-12-05 01:21:00", "event": "declare", "from": "provisional", "to": "candidate", "note": ""},
+                           {"t": "2026-12-05 08:36:41", "event": "anchor", "from": "candidate", "to": "anchored", "note": ""}]}
+    from pin_lifecycle import pin_set_fingerprint as _fp
+    snap = dict(_fp(N.get("pins") or {}), at="2026-12-05 08:36:41", note="t", tool="t")
+    led_ok = {"np": dict(led_ent, pin_set=snap)}
+    good = {"review/np/numbers.json": ok_np, "review/np/strict/numbers.json": ok_np}
+    r = _mkroot({"np": N}, dict(good, **{"etc/pin_states.json": led_ok}))
+    rc, out = run(r)
+    chk("17c F6/F7/F8 正控制: 快照一致 + since=锚定时刻 + 史链完整 → GREEN 不变", out["class"] == "GREEN")
+    pins_del = _copy.deepcopy(N["pins"])
+    _first = sorted(k for k in pins_del if k != "_template_")[0]
+    _ff = sorted(pins_del[_first].get("fields") or {})[0]
+    del pins_del[_first]["fields"][_ff]
+    r = _mkroot({"np": dict(N, pins=pins_del)}, dict(good, **{"etc/pin_states.json": led_ok}))
+    rc, out = run(r)
+    chk("17d F6 删钉 (v1r1 H08 同形) → R3 pin_set_shrink 点名", out["class"] == "R3" and ("pin_set_shrink:%s.%s" % (_first, _ff)) in json.dumps(out["actions"]))
+    pins_val = _copy.deepcopy(N["pins"])
+    _fv = sorted(pins_val[_first]["fields"])[0]
+    pins_val[_first]["fields"][_fv]["value"] = "tampered"
+    r = _mkroot({"np": dict(N, pins=pins_val)}, dict(good, **{"etc/pin_states.json": led_ok}))
+    rc, out = run(r)
+    chk("17e F6 改钉值 (名同 sha 异) → R3 pin_set_value_drift", out["class"] == "R3" and "pin_set_value_drift" in json.dumps(out["actions"]))
+    r = _mkroot({"np": N}, dict(good, **{"etc/pin_states.json": {"np": dict(led_ok["np"], since="1970-01-01 00:00:00")}}))
+    rc, out = run(r)
+    chk("17f F7 since=1970 (v5r1 H03 同形) → R3 pin_since_implausible", out["class"] == "R3" and "pin_since_implausible" in json.dumps(out["actions"]))
+    _h = led_ok["np"]["history"]
+    r = _mkroot({"np": N}, dict(good, **{"etc/pin_states.json": {"np": dict(led_ok["np"], history=_h[1:] + _h[:1])}}))
+    rc, out = run(r)
+    chk("17g F8 history 旋转 1 位 (v5r1 H04 同形) → R3 pin_history_inconsistent", out["class"] == "R3" and "pin_history_inconsistent" in json.dumps(out["actions"]))
+    r = _mkroot({"np": N}, dict(good, **{"etc/pin_states.json": {"np": dict(led_ok["np"], pin_set=None)}}))
+    rc, out = run(r)
+    chk("17h F6 无快照 → 不激活 (GREEN 不变, 如实不冒充已检)", out["class"] == "GREEN")
+    r = _mkroot({"np": N}, dict(good, **{"etc/pin_states.json": {"np": dict(led_ok["np"], pin_set=dict(snap, names=snap["names"] + ["T9.ghost"]))}}))
+    rc, out = run(r)
+    chk("17i F6 快照有/注册表无 → 点名 T9.ghost (shrink 优先于 drift)", out["class"] == "R3" and "pin_set_shrink:T9.ghost" in json.dumps(out["actions"]))
 
     print(f"\n{'ALL PASS' if not fails else 'FAILED: ' + ', '.join(fails)}")
     return 0 if not fails else 1
