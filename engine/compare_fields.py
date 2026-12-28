@@ -208,21 +208,46 @@ def same_as(a, b, spec):
     return res["ok"], res.get("detail")
 
 
-def compare_task(pin_fields, actual):
+_MISSING = object()
+
+
+def _walk(root, path):
+    """路径别名取值 (v2.7, CHG-20261228-021 顺带①): 自交付条目根逐级取 dict 键; 任一级缺/非 dict → _MISSING."""
+    cur = root
+    for k in path:
+        if isinstance(cur, dict) and k in cur:
+            cur = cur[k]
+        else:
+            return _MISSING
+    return cur
+
+
+def compare_task(pin_fields, actual, entry=None):
     """一个任务的全部钉定字段 vs 交付 actual.
     pin_fields: {field: {"type":..., "value":..., ...}}
     actual: 交付的 actual (dict 优先; 其他形态按字段同名取值失败则 ambiguous)
+    entry:  可选, 该槽对该任务的整个交付条目 (含 actual 之外的键). 路径别名 "a/b" (v2.7, CHG-20261228-021
+            顺带①) 自 entry 根逐级 walk — 供 main/T2 `{gen41: {actual_spectrum, min}, …}` 这类无 actual 键的
+            嵌套形交付进比对面; 朴素名仍只在 actual dict 内查 (旧语义不变). actual 为 None 且给了 entry
+            时进字段循环 (朴素名不可解析 → field absent; 路径名可解析); actual 为非 dict 标量时仍走旧整任务单值支.
     返回 {field: compare(...)} + 汇总 ok.
     """
     actual = _coerce(actual, {})
+    entry = entry if isinstance(entry, dict) else None
     out = {}
-    if isinstance(pin_fields, dict) and isinstance(actual, dict):
+    fieldwise = isinstance(actual, dict) or (entry is not None and actual is None)
+    if isinstance(pin_fields, dict) and fieldwise:
         for field, spec in pin_fields.items():
             names = [field, str(field)] + list(spec.get("aliases", []))
-            val, hit = None, False
+            val, hit, hit_name = None, False, None
             for name in names:
-                if name in actual:
-                    val, hit = actual[name], True
+                if isinstance(name, str) and "/" in name and entry is not None:
+                    v = _walk(entry, name.split("/"))
+                    if v is not _MISSING:
+                        val, hit, hit_name = v, True, name
+                        break
+                elif isinstance(actual, dict) and name in actual:
+                    val, hit, hit_name = actual[name], True, name
                     break
             if not hit:
                 out[field] = {"ok": None, "type": spec.get("type", "exact"),
@@ -251,9 +276,8 @@ def compare_task(pin_fields, actual):
                                   "detail": f"{field}: sha 钉失配 (成员或序被动过)"}
                 continue
             res = compare(spec.get("value"), val, spec)
-            if res["ok"] is not True and res.get("detail"):
-                found_key = next(n for n in names if n in actual)
-                res["detail"] = f"{field} (as '{found_key}'): {res['detail']}"
+            if res["ok"] is not True and res.get("detail") and hit_name is not None:
+                res["detail"] = f"{field} (as '{hit_name}'): {res['detail']}"
             out[field] = res
     else:
         # 整任务钉定为单值时（非字段分解）
@@ -334,6 +358,21 @@ def _selftest():
     chk("_set size 钉: uniq 不符→False", _set(["a", "b"], ["a", "b", "c"], {"type": "set", "size": 2})[0] is False)
     chk("_set size 钉: 相符→True", _set(["a", "b"], ["a", "b"], {"type": "set", "size": 2})[0] is True)
     chk("_set 无 size→旧行为", _set(["a", "b"], ["a", "b"], {"type": "set"})[0] is True)
+    # 路径别名 (v2.7, CHG-20261228-021 顺带①): "a/b" 自 entry 根 walk; 朴素名仍只查 actual
+    pin_path = {"min_w": {"type": "exact", "value": 14, "aliases": ["gen41/min"]},
+                "spec_w": {"type": "exact", "value": {"14": 160}, "aliases": ["gen41/actual_spectrum"]},
+                "plain": {"type": "exact", "value": 7}}
+    ent = {"gen41": {"min": 14, "actual_spectrum": {"14": 160}, "expected_spectrum": {"14": 999}}, "match": True}
+    r_p = compare_task(pin_path, None, entry=ent)
+    chk("路径别名: actual=None + entry → 解析 ok True", r_p["min_w"]["ok"] is True and r_p["spec_w"]["ok"] is True)
+    chk("路径别名: 朴素名在 actual=None 下仍 absent", r_p["plain"]["ok"] is None and r_p["plain"]["detail"] == "field absent in delivered actual")
+    chk("路径别名: 不传 entry → 旧整任务单值支 (ambiguous)",
+        all(v["ok"] is None for v in compare_task(pin_path, None).values()))
+    chk("路径别名: 断链/越级 → absent", compare_task({"x": {"type": "exact", "value": 1, "aliases": ["gen41/nope/deep"]}}, {}, entry=ent)["x"]["ok"] is None)
+    chk("路径别名: 命中名入 detail", "(as 'gen41/min')" in compare_task({"min_w": {"type": "exact", "value": 15, "aliases": ["gen41/min"]}}, None, entry=ent)["min_w"]["detail"])
+    chk("路径别名: actual 为 dict 时朴素名优先于路径 (顺序即优先级)",
+        compare_task({"k": {"type": "exact", "value": 1, "aliases": ["g/k"]}}, {"k": 1}, entry={"g": {"k": 2}})["k"]["actual"] == 1)
+    chk("路径别名: actual 为非 dict 标量仍走旧单值支", compare_task({"k": {"type": "exact", "value": 1}}, "1", entry=ent)["k"]["ok"] is True)
 
     print(f"\n{'ALL PASS' if not fails else 'FAILED: ' + ', '.join(fails)}")
     return 0 if not fails else 1

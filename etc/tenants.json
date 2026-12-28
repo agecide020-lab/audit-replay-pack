@@ -70,12 +70,18 @@
             "logfc_mean": {
               "type": "tolerance",
               "value": 0.0184224361340424,
-              "rel": 1e-09
+              "rel": 1e-09,
+              "expected_in": [
+                "numeric"
+              ]
             },
             "logfc_median": {
               "type": "tolerance",
               "value": 0.03690005734506001,
-              "rel": 1e-09
+              "rel": 1e-09,
+              "expected_in": [
+                "numeric"
+              ]
             },
             "top50_ranked": {
               "type": "ranked",
@@ -133,7 +139,10 @@
               ],
               "sha256": "3ab39e9d5c98e5790549c6d6d65ced7f12e9e6a0cd2da0db15da3e6a63e03ebc",
               "k": 50,
-              "min_overlap": 0.9
+              "min_overlap": 0.9,
+              "expected_in": [
+                "numeric"
+              ]
             },
             "deg_set_fdr05": {
               "type": "set",

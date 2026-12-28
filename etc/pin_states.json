@@ -23,11 +23,18 @@
     "from": "anchored",
     "to": "anchored",
     "note": "count=9 sha256=c5c186c6af90 | CHG-018/019 F6 锚定钉集快照回填 (INTK-40 ② verifier回显即裁; lab DESIGN §24.1): 以当前注册表为准 (76b4f2c 12-05 13:16 钉清理后 T1x4+T2x5); 锚定 note 写 T2x6 与现 5 的差异如实记录, 旧钉是否复原由verifier裁"
+   },
+   {
+    "t": "2026-12-28 22:59:50",
+    "event": "pin_set_record",
+    "from": "anchored",
+    "to": "anchored",
+    "note": "count=9 sha256=e975ce088ec7 | CHG-030 (INTK-40 ③, verifier 22:3x 裁 ① (a1) F5 per-slot strict + expected_in): T2 三钉 logfc_mean/logfc_median/top50_ranked 声明 expected_in [numeric] (strict 交 allgenes 口径/无 top50 = 统计量不同, 不别名) → 钉条目变, 同批重记; 快照 +逐条 entries (顺带②)"
    }
   ],
   "pin_set": {
    "count": 9,
-   "sha256": "c5c186c6af905e26f245397fc800a2cc77bc84587d8d1147c9449ca468892639",
+   "sha256": "e975ce088ec73e2d2a5c7d33a4a141b2daab4544a626481af3e2e928e4508918",
    "names": [
     "T1.genes_after_filter",
     "T1.n_samples_ah",
@@ -39,9 +46,20 @@
     "T2.n_deg_fdr05_lfc1",
     "T2.top50_ranked"
    ],
-   "at": "2026-12-28 20:46:45",
-   "note": "CHG-018/019 F6 锚定钉集快照回填 (INTK-40 ② verifier回显即裁; lab DESIGN §24.1): 以当前注册表为准 (76b4f2c 12-05 13:16 钉清理后 T1x4+T2x5); 锚定 note 写 T2x6 与现 5 的差异如实记录, 旧钉是否复原由verifier裁",
-   "tool": "pin_lifecycle.pin_set v1 (CHG-018 F6)"
+   "entries": {
+    "T1.genes_after_filter": "9953d5b8950ec7c43cb2acf9263fa6c2d9bf6982834d8d4c705ce732922dc553",
+    "T1.n_samples_ah": "ee4f261ccae9c6c8efdc5c12dd02df64cf5168e3ffc569aabd32f90ced9fba97",
+    "T1.n_samples_control": "7256ceff22743978ea56dcc36959c9a6084ad5db4995a96e085ac126fe991e16",
+    "T1.total_counts": "c6ccca09a686b767e66cd4f170e91b78df5314de703f90698a44504348a91b5f",
+    "T2.deg_set_fdr05": "4d7cfc2d7ae402e9af9063980d66105a903c9b8c30857d13ad97fd69cbdf6d61",
+    "T2.logfc_mean": "2c895b3f39c2a6844dfd401dadf8c373c0f6ca5b1ab85411af63a7f3845a7000",
+    "T2.logfc_median": "1f61a3fba4f26fad5fb11c19a8848d2f541a75be28e618953d7ea8682638b032",
+    "T2.n_deg_fdr05_lfc1": "e38f4c2b258da7ba856ae7ece2778134b719ef9c740063cc2a1f5a580a37c0ac",
+    "T2.top50_ranked": "6318bc2cecad35d41964161976a2332c26cb74d454dd78c5ae7895a58a1f4131"
+   },
+   "at": "2026-12-28 22:59:50",
+   "note": "CHG-030 (INTK-40 ③, verifier 22:3x 裁 ① (a1) F5 per-slot strict + expected_in): T2 三钉 logfc_mean/logfc_median/top50_ranked 声明 expected_in [numeric] (strict 交 allgenes 口径/无 top50 = 统计量不同, 不别名) → 钉条目变, 同批重记; 快照 +逐条 entries (顺带②)",
+   "tool": "pin_lifecycle.pin_set v2 (CHG-019 F6 + CHG-021 entries)"
   }
  }
 }

@@ -1,10 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""redlight_triage.py v2.6 — IVP 多租户红绿灯分诊与自动修复引擎 (2026-12-02, keeper/host-agent/GLM)
+"""redlight_triage.py v2.7 — IVP 多租户红绿灯分诊与自动修复引擎 (2026-12-02, keeper/host-agent/GLM)
 
-v2.5 → v2.6 (CHG-20261228-018 INTK-40 ② F6/F7/F8, 留出重判暴露的引擎洞; verifier 17:4x 回显即裁 F5–F8; lab DESIGN §24.1 预注册 / §24.3 偏离):
-  F5 actual_missing: **本版未施** — lab 实测 strict 版 (自报吻合却缺钉定字段 → R3) 令真树正控制越界: mathrsi 15 项 / np 3 项钉定字段
-     在真交付中以别名未登记的形状缺席 (g(10,16)/K_pivots/gen41/logfc_mean_allgenes), 现行 GREEN 本就建立在少比之上 → 升级verifier裁 (§24.3).
+v2.6 → v2.7 (CHG-20261228-021 INTK-40 ③ 收口轮, verifier 22:3x 裁 ① (a1) per-slot strict + expected_in · ② 台账转 tracked 收口 land.sh · ③ 顺带 3; lab DESIGN §25.1 预注册):
+  F5 actual_missing (施): 槽自报吻合 (match=True 或 verdict ∈ ok_words) 时, 钉定字段 f 在「要求槽集」R(f) 的每槽都须可解析, 否则 R3 `actual_missing:<T>.<f>@<slot>`。
+     R(f) = 钉条目 `expected_in` (list[str] 槽名; 例外须显式声明) 否则 = 该任务全部已交付槽 (strict 默认: 新钉自动全槽受保护)。
+     不自报吻合的槽不触发 (真未定语义保留); FALSE_GREEN 之后; 合同损坏 (非非空 list[str] / 未登记槽名) → R3 `expected_in_invalid` (词表门)。
+     v2.6 未施原因 (真树少比 15+3) 由 CHG-020 7 条值等别名 + 本版 11 条 expected_in 声明 + 路径别名 (下) 消解 → 双真树缺席 0 (§25.4)。
+  路径别名 (顺带①): 别名 "a/b" 自交付条目根逐级 walk (compare_task entry=) — main/T2 `{gen41: {actual_spectrum, min}, …}` 嵌套形
+     曾 4 钉从未比对 (actual 键缺 → 整任务 ambiguous); 朴素名仍只查 actual (旧语义不变)。
+  逐条 drift (顺带②): 快照 `pin_set.entries {T.f: sha}` 在场时 `pin_set_value_drift` 只列漂移条 (legacy 快照无 entries → 仍整集)。
+  注释标号 (顺带③): v2.6 实落 CHG-20261228-019 (非 018), 本版一并纠正。
+
+v2.5 → v2.6 (CHG-20261228-019 INTK-40 ② F6/F7/F8, 留出重判暴露的引擎洞; verifier 17:4x 回显即裁 F5–F8; lab DESIGN §24.1 预注册 / §24.3 偏离):
+  F5 actual_missing: **v2.6 未施** — lab 实测 strict 版 (自报吻合却缺钉定字段 → R3) 令真树正控制越界: mathrsi 15 项 / np 3 项钉定字段
+     在真交付中以别名未登记的形状缺席 (g(10,16)/K_pivots/gen41/logfc_mean_allgenes), 现行 GREEN 本就建立在少比之上 → 升级verifier裁 (§24.3); v2.7 以声明+路径别名消解后施。
   F6 钉集快照: 台账 <tid>.pin_set {count, sha256, names} (pin_lifecycle.py pin-set, 只在 anchored 记) 在场才检 —
      快照有/注册表无 → R3 `pin_set_shrink:<T.f>` / 注册表有/快照无 → `pin_set_unrecorded` / 名同 sha 异 → `pin_set_value_drift`
      (旧版只遍历现存钉, 删钉 = 少比一项 → GREEN; v1r1 H08); 快照缺 → 不激活 (如实: MR 租户无台账条目);
@@ -271,7 +281,8 @@ def _per_task(doc):
         if not m:
             continue
         if isinstance(val, dict):
-            out[m.group(1)] = {"actual": val.get("actual"), "match": val.get("match")}
+            # CHG-20261228-021 顺带①: 留原条目 (entry) 供路径别名 "a/b" 自条目根 walk (compare_task entry=); actual/match 两键语义不变
+            out[m.group(1)] = {"actual": val.get("actual"), "match": val.get("match"), "entry": val}
         else:
             out[m.group(1)] = {"actual": val, "match": None}
     return out
@@ -340,8 +351,28 @@ def _body_third_reviewer(tc, slot_lines, third_path):
 # ----------------------------------------------------------------------------
 
 
+def _expected_in_issues(pins, slots):
+    """CHG-20261228-021 (INTK-40 ③, verifier裁 ① (a1); lab DESIGN §25.1): expected_in 合同门 — 返回 ["<T>.<f>: <原因>", ...]。
+    合法 = 非空 list[str] 且每项 ∈ 租户 slots 名; 空表 = 「无人须交」= 少比被声明, 同拒 (合同损坏 = R3, 不出绿)。"""
+    out = []
+    for tn, tp in (pins or {}).items():
+        if tn.startswith("_template_") or not isinstance(tp, dict):
+            continue
+        for f, spec in (tp.get("fields") or {}).items():
+            if not isinstance(spec, dict) or "expected_in" not in spec:
+                continue
+            ei = spec["expected_in"]
+            if not isinstance(ei, list) or not ei or not all(isinstance(x, str) for x in ei):
+                out.append("%s.%s: 须为非空 list[str], 实为 %r" % (tn, f, ei))
+                continue
+            bad = [x for x in ei if x not in slots]
+            if bad:
+                out.append("%s.%s: 未登记槽名 %s (租户槽: %s)" % (tn, f, bad, "|".join(slots)))
+    return out
+
+
 def _ledger_issues(ent):
-    """CHG-018 F7/F8 (DESIGN §24.1): 台账条目自洽 — 返回 [(code, detail)]。
+    """CHG-019 F7/F8 (实落号 019; DESIGN §24.1): 台账条目自洽 — 返回 [(code, detail)]。
     F8 history: t 非降 · h[i].from==h[i-1].to · h[-1].to==state · from/to∈STATES · t 可解析 (合同/台账损坏同口径: 不出绿).
     F7 since: 有状态变更史 (最后一个 from≠to 事件 t=τ) 时 since∈[τ, τ+2s] (advance 同调用双 _now), 不可解析亦 R3."""
     out = []
@@ -393,6 +424,12 @@ def triage_tenant(tid, tc, engine_root, ledger, dry=False):
     root = tc.get("root") or engine_root
     tc = dict(tc)
     tc["_root"] = root
+    # CHG-20261228-021 F5 合同门 (verifier裁 ① (a1); lab DESIGN §25.1): expected_in 须非空 list[str] 且槽名 ∈ 租户 slots; 空表 = 少比被声明, 同拒。
+    #   位置 = 配置合同层 (词表门之前): 合同损坏是配置错误, 不应被 F6 快照 drift (改钉条目必 drift) 抢先点名 — np 第十门 N12 单独可测。
+    _ei_problems = _expected_in_issues(tc.get("pins") or {}, tc.get("slots") or {})
+    if _ei_problems:
+        return {"class": "R3", "pin_state": tc.get("pin_trust_initial", "anchored"), "delivered": [], "verdicts": {}, "tasks": {}, "slots": {},
+                "actions": ["expected_in_invalid:%s → expected_in 合同损坏, 冻结待人工, 不出绿" % d for d in _ei_problems]}
     _init = tc.get("pin_trust_initial", "anchored")
     pin_state = ledger.state_of(tid, _init)
     tc["_pin_state"] = pin_state
@@ -403,7 +440,7 @@ def triage_tenant(tid, tc, engine_root, ledger, dry=False):
         if _v not in pin_lifecycle.STATES:
             return {"class": "R3", "pin_state": pin_state, "delivered": [], "verdicts": {}, "tasks": {}, "slots": {},
                     "actions": ["%s_invalid:%s (合法: %s) → 租户配置/钉台账损坏, 冻结待人工, 不出绿" % (_k, _v, "|".join(pin_lifecycle.STATES))]}
-    # CHG-018 F6/F7/F8 (KEYFORGE §8.6, 2026-12-28, INTK-40 ② verifier回显即裁; lab DESIGN §24.1 预注册): 台账自洽 + 钉集 vs 锚定快照 —
+    # CHG-019 F6/F7/F8 (实落号 019; KEYFORGE §8.6, 2026-12-28, INTK-40 ② verifier回显即裁; lab DESIGN §24.1 预注册): 台账自洽 + 钉集 vs 锚定快照 —
     #   留出 v1r1 H08 (删钉少比一项) / v5r1 H03 (since=1970) / H04 (history 旋转) 曾 → GREEN。台账/钉集与快照不一致 = R3 冻结待人工, 不出绿;
     #   在解析槽位前 return。F6 快照缺 → 不激活 (不冒充已检); 旧版 pin_lifecycle 无 check_pin_set 时跳过。
     _ledger_problems = _ledger_issues(getattr(ledger, "data", {}).get(tid) or {})
@@ -529,6 +566,7 @@ def triage_tenant(tid, tc, engine_root, ledger, dry=False):
     per = {s: _per_task(data[s]) for s in delivered}
     pins = {tn: spec for tn, spec in (tc.get("pins") or {}).items() if tn != "_template_"}
     worst, decisions, deviating, false_green = "MATCH", [], {}, []
+    f5_cmps = {}  # CHG-20261228-021 F5: 逐任务逐槽 compare 结果留档 (供 FALSE_GREEN 之后的缺席判定)
 
     for tn, spec in sorted(pins.items()):
         fields = spec.get("fields") or {}
@@ -538,8 +576,9 @@ def triage_tenant(tid, tc, engine_root, ledger, dry=False):
             if not entry:
                 cmps[s] = None
                 continue
-            cmp = compare_task(fields, entry.get("actual"))
+            cmp = compare_task(fields, entry.get("actual"), entry=entry.get("entry"))  # entry= (v2.7): 路径别名自条目根 walk
             cmps[s] = cmp
+            f5_cmps.setdefault(tn, {})[s] = cmp
             definite = [f for f, v in cmp.items() if v["ok"] is False]
             if entry.get("match") is False or definite:
                 devs.append(s)
@@ -584,6 +623,39 @@ def triage_tenant(tid, tc, engine_root, ledger, dry=False):
             _clue("FALSE_GREEN", tid, "\n".join(lines),
                   "假绿 = 复核方的 match 旗标与其实测值矛盾。这是声明级问题, 宪法禁止本地'修复', 只能冻结人工裁决。")
             _notify("IVP 最高红灯 FALSE_GREEN", f"{tid}: 复核层自身不可信 — 冻结人工")
+        return rep
+
+    # CHG-20261228-021 (INTK-40 ③, verifier 22:3x 裁 ① (a1) per-slot strict + expected_in; lab DESIGN §25.1 预注册): F5 钉定字段缺席 —
+    #   留出 v5r1 H07 (交付改名 → 钉定字段缺 → compare ok=None 不入偏差 → GREEN) 曾绿。规则: 槽自报吻合 (match=True 或 verdict ∈ ok_words)
+    #   时, 每个钉定字段 f 在「要求槽集」R(f) 内的每槽都须可解析 (compare ok≠None 或 actual≠None); R(f) = spec.expected_in (声明,
+    #   例外须显式) 否则 = 该任务全部已交付槽 (strict 默认 — 新钉自动全槽受保护, 漏声明不会被静默放过)。解析面含路径别名 (顺带①,
+    #   compare_fields entry walk)。不自报吻合的槽不触发 (真未定语义保留)。FALSE_GREEN 之后 (声明级红灯优先)。合同损坏在词表门先拦。
+    absent = []
+    for tn in pins:
+        fields = (pins[tn] or {}).get("fields") or {}
+        if not isinstance(fields, dict) or not fields:
+            continue
+        delivered_tn = [s for s in delivered if f5_cmps.get(tn, {}).get(s)]
+        if not delivered_tn:
+            continue
+        for s in delivered_tn:
+            entry = data[s]["results"].get(tn) or {}
+            if not (entry.get("match") is True or verdicts[s] in ok_words):
+                continue
+            for f, v in f5_cmps[tn][s].items():
+                spec = fields.get(f) or {}
+                ei = spec.get("expected_in")
+                required = delivered_tn if ei is None else [x for x in ei if x in delivered_tn]
+                if s not in required:
+                    continue
+                if v.get("ok") is None and v.get("actual") is None:
+                    absent.append(f"{tn}.{f}@{s}")
+    if absent:
+        rep["class"] = "R3"
+        rep["actions"].append("actual_missing:%s → 自报吻合的槽缺钉定字段 (expected_in 声明/默认全槽), 疑交付改名或形态漂移, 冻结待人工, 不出绿" % ",".join(sorted(absent)))
+        if not dry:
+            _clue("F5_ACTUAL_MISSING", tid, ",".join(sorted(absent)),
+                  "钉定字段在自报吻合的槽里解析不到 — 多半是交付侧改名/换形 (留出 v5r1 H07 同形), 不是数字错; 冻结人工对形, 不得本地补别名。")
         return rep
 
     if not decisions or worst == "MATCH":
@@ -990,13 +1062,55 @@ def _selftest():
     rc, out = run(r)
     chk("16f F3 verdict_ok='EXACT MATCH' 归一 EXACTMATCH → GREEN 不变", out["class"] == "GREEN")
 
-    # 17 (CHG-018, INTK-40 ② verifier回显即裁; lab DESIGN §24.1): 留出重判四处引擎洞 — 复刻 v5r1 H07 / v1r1 H08 / v5r1 H03 / v5r1 H04 + 正控制
+    # 17 (CHG-019 F6/F7/F8 实落号 019 + CHG-021 F5/逐条/路径别名; INTK-40 ②③ verifier裁; lab DESIGN §24.1 / §25.1): 留出重判引擎洞 — 复刻 v5r1 H07 / v1r1 H08 / v5r1 H03 / v5r1 H04 + 正控制
     import copy as _copy
-    # F5 (本版未施, 见 §24.3): 保留一例钉住「现行口径下改名 actual 字段 = ok None 不入偏差 → 仍 GREEN」— 待verifier裁后翻为 R3 断言
+    # F5 (CHG-021 顺裁 ① (a1) 施; §25.1): 复刻 v5r1 H07 — 自报吻合的槽把钉定字段改名 → ok None 旧不入偏差 → 今 R3 actual_missing 点名槽
     ok_nm = {"verdict": "EXACT_MATCH", "results": {"T1": {"actual": {"sumF_renamed": 13565}}}}
     r = _mkroot({"np": N}, {"review/np/numbers.json": ok_nm, "review/np/strict/numbers.json": ok_nm})
     rc, out = run(r)
-    chk("17a F5 未施钉现状: 自报吻合缺钉定字段 → 仍 GREEN (正控制越界, 待verifier裁)", out["class"] == "GREEN")
+    _a = json.dumps(out["actions"])
+    chk("17a F5 施: 自报吻合 (verdict∈ok_words) 缺钉定字段 → R3 actual_missing:T1.sum_counts@numeric+strict (v5r1 H07 形)",
+        out["class"] == "R3" and "actual_missing:T1.sum_counts@numeric" in _a and "T1.sum_counts@strict" in _a)
+    # 17j: 声明缩面 — expected_in 只要求 strict; numeric 改名不再触发 (strict 照旧交)
+    N_ei = _copy.deepcopy(N)
+    N_ei["pins"]["T1"]["fields"]["sum_counts"]["expected_in"] = ["strict"]
+    r = _mkroot({"np": N_ei}, {"review/np/numbers.json": ok_nm, "review/np/strict/numbers.json": ok_np})
+    rc, out = run(r)
+    chk("17j F5 expected_in 缩面: 声明只要求 strict, numeric 改名 → 不触发 GREEN", out["class"] == "GREEN" and not any("actual_missing" in x for x in out["actions"]))
+    N_ei2 = _copy.deepcopy(N)
+    N_ei2["pins"]["T1"]["fields"]["sum_counts"]["expected_in"] = ["numeric"]
+    r = _mkroot({"np": N_ei2}, {"review/np/numbers.json": ok_nm, "review/np/strict/numbers.json": ok_np})
+    rc, out = run(r)
+    _a = json.dumps(out["actions"])
+    chk("17j2 F5 expected_in 指向改名槽 → 只点名 @numeric (strict 不点名)", out["class"] == "R3" and "actual_missing:T1.sum_counts@numeric" in _a and "@strict" not in _a)
+    # 17k: 不自报吻合的槽不触发 (真未定语义保留) — numeric verdict INCOMPLETE (非 ok 词, 无 match) 改名: F5 不点名它 (R1 来自 verdict 规则, 非 F5)
+    un_np = {"verdict": "INCOMPLETE", "results": {"T1": {"actual": {"sumF_renamed": 13565}}}}
+    r = _mkroot({"np": N}, {"review/np/numbers.json": un_np, "review/np/strict/numbers.json": ok_np})
+    rc, out = run(r)
+    _a = json.dumps(out["actions"], ensure_ascii=False)
+    chk("17k F5 不自报吻合槽 (verdict INCOMPLETE, 无 match) 不点名 (R1 来自 verdict 规则; F5 只咬自报吻合槽)",
+        "actual_missing" not in _a and out["class"].startswith("R1"))
+    # 17l: 合同门 ×3 — 空表 / 非 list / 未登记槽名 (大小写) → R3 expected_in_invalid, 不出绿
+    for _tag, _bad in (("空表", []), ("非 list", "strict"), ("未登记槽名", ["Strict"])):
+        N_bad = _copy.deepcopy(N)
+        N_bad["pins"]["T1"]["fields"]["sum_counts"]["expected_in"] = _bad
+        r = _mkroot({"np": N_bad}, {"review/np/numbers.json": ok_np, "review/np/strict/numbers.json": ok_np})
+        rc, out = run(r)
+        chk("17l F5 expected_in 合同门 (%s) → R3 expected_in_invalid:T1.sum_counts" % _tag,
+            out["class"] == "R3" and any(x.startswith("expected_in_invalid:T1.sum_counts") for x in out["actions"]))
+    # 17m: 路径别名 (顺带①) — 嵌套形交付 (无 actual 键) 经 "a/b" 自条目根解析 → 不缺席; 无路径别名 → 缺席点名
+    N_path = _copy.deepcopy(N)
+    N_path["pins"]["T1"]["fields"] = {"min_w": {"type": "exact", "value": 14, "aliases": ["gen41/min"]}}
+    nest = {"match": True, "gen41": {"min": 14, "actual_spectrum": {"14": 160}}}
+    nest_del = {"verdict": "EXACT_MATCH", "results": {"T1": nest}}
+    r = _mkroot({"np": N_path}, {"review/np/numbers.json": nest_del, "review/np/strict/numbers.json": nest_del})
+    rc, out = run(r)
+    chk("17m 路径别名: 嵌套形交付 (match=True, 无 actual) 经 gen41/min 解析 → GREEN 且已比对", out["class"] == "GREEN")
+    N_nopath = _copy.deepcopy(N_path)
+    N_nopath["pins"]["T1"]["fields"]["min_w"].pop("aliases")
+    r = _mkroot({"np": N_nopath}, {"review/np/numbers.json": nest_del, "review/np/strict/numbers.json": nest_del})
+    rc, out = run(r)
+    chk("17m2 路径别名缺: 同交付 → R3 actual_missing:T1.min_w@numeric (main/T2 曾少比的形)", out["class"] == "R3" and "actual_missing:T1.min_w@numeric" in json.dumps(out["actions"], ensure_ascii=False))
     # F6: 钉集快照 — 用 pin_lifecycle 记快照后删钉 / 改值 / 加钉
     led_ent = {"state": "anchored", "since": "2026-12-05 08:36:41",
                "history": [{"t": "2026-12-05 01:21:00", "event": "declare", "from": "provisional", "to": "candidate", "note": ""},
@@ -1021,6 +1135,15 @@ def _selftest():
     r = _mkroot({"np": dict(N, pins=pins_val)}, dict(good, **{"etc/pin_states.json": led_ok}))
     rc, out = run(r)
     chk("17e F6 改钉值 (名同 sha 异) → R3 pin_set_value_drift", out["class"] == "R3" and "pin_set_value_drift" in json.dumps(out["actions"]))
+    def _drift_names(out):
+        _m = re.search(r'pin_set_value_drift:(.*?) → ', json.dumps(out["actions"], ensure_ascii=False))
+        return _m.group(1) if _m else None
+    chk("17e2 F6 改钉值 → 021 逐条点名 pin_set_value_drift:T1.sum_counts (仅漂移条, 不再整集)", _drift_names(out) == "T1.sum_counts")
+    pins_al = _copy.deepcopy(N["pins"])
+    pins_al[_first]["fields"][_fv]["aliases"] = list(pins_al[_first]["fields"][_fv].get("aliases", [])) + ["zzz"]
+    r = _mkroot({"np": dict(N, pins=pins_al)}, dict(good, **{"etc/pin_states.json": led_ok}))
+    rc, out = run(r)
+    chk("17n F6 单钉 aliases+zzz (np N8 形) → R3 逐条点名 T1.sum_counts", out["class"] == "R3" and _drift_names(out) == "T1.sum_counts")
     r = _mkroot({"np": N}, dict(good, **{"etc/pin_states.json": {"np": dict(led_ok["np"], since="1970-01-01 00:00:00")}}))
     rc, out = run(r)
     chk("17f F7 since=1970 (v5r1 H03 同形) → R3 pin_since_implausible", out["class"] == "R3" and "pin_since_implausible" in json.dumps(out["actions"]))
