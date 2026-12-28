@@ -14,7 +14,7 @@ v2.4 → v2.5 (CHG-20261228-007 INTK-34 F2/F3/F4, 留出重判暴露的三处语
   正控制: 真树 (mathrsi 根 / 公网 pack 根) --dry-run 输出与 v2.4 逐字节同 (19.2 越界即回滚).
 
 v2.3 → v2.4 (CHG-20261206-006 沙盒闸): KANBAN_DB/CLUES 支持环境重定向
-(HERMES_KANBAN_DB / IVP_CLUES) — 测试租户铸卡与线索零渗生产库/收件箱;
+(IVP_AGENT_KANBAN_DB / IVP_CLUES) — 测试租户铸卡与线索零渗生产库/收件箱;
 生产语义默认不变 (无环境变量时行为与 v2.3 完全一致)。
 
 v2.2 → v2.3 (墓碑不遮蔽证据, 实弹暴露): 双生 worker 其中一路由失败按卡 §0 交付
@@ -74,7 +74,7 @@ import pin_lifecycle  # noqa: E402  (CHG-022 F4: STATES 词表)
 DEFAULT_ROOT = os.environ.get("IVP_ROOT", os.path.expanduser("~/mathrsi-tree"))
 HERMES = os.path.expanduser("~/.ivp-agent/agent/venv/bin/python3")
 CLUES = os.environ.get("IVP_CLUES", os.path.expanduser("~/.ivp-agent/inbox/clues"))  # CHG-006: 测试沙盒可重定向
-KANBAN_DB = os.environ.get("HERMES_KANBAN_DB", os.path.expanduser("~/.ivp-agent/kanban.db"))  # CHG-006: 沙盒闸 (ivp-agent CLI 原生同读此环境变量, 生产默认不变)
+KANBAN_DB = os.environ.get("IVP_AGENT_KANBAN_DB", os.path.expanduser("~/.ivp-agent/kanban.db"))  # CHG-006: 沙盒闸 (ivp-agent CLI 原生同读此环境变量, 生产默认不变)
 
 SEVERITY = dict(SEVERITY)
 SEVERITY.update({"WAITING": 0, "R1": 1, "R1-WAITING": 1, "R1-INC": 1,
