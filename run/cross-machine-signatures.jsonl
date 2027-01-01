@@ -23,3 +23,4 @@
 {"ts": "2026-12-28T05:58:09Z", "runner": "github-ubuntu-x86_64", "repo_sha": "b13fdd1d82c6", "sig": "b278d1a08e951eba", "class": "GREEN"}
 {"ts": "2026-12-28T13:01:42Z", "runner": "github-ubuntu-x86_64", "repo_sha": "2826de18df76", "sig": "52080efd0cac5aae", "class": "GREEN"}
 {"ts": "2026-12-28T15:09:03Z", "runner": "github-ubuntu-x86_64", "repo_sha": "00513199e78a", "sig": "18112390c4810f96", "class": "GREEN"}
+{"ts": "2027-01-01T05:22:39Z", "runner": "github-ubuntu-x86_64", "repo_sha": "00513199e78a", "sig": "ec4f8cc48fec4e4f", "class": "AMBER", "kind": "recompute", "max_rel_diff": 0.0011465139921722457}
